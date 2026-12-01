@@ -2180,8 +2180,9 @@ function applyTheme(){
   if(t==='auto')document.documentElement.removeAttribute('data-theme');
   else document.documentElement.setAttribute('data-theme',t);
   // 同步狀態列顏色
-  const m=document.querySelector('meta[name="theme-color"]');
-  if(m){m.setAttribute('content','#4E6A7C');}
+  // 網址列色＝頁首實際底色（淺 #F6EFE2／深 #1A1311）；自動時兩行各依系統，手動選主題時兩行都用該主題色
+  const HC={light:'#F6EFE2',dark:'#1A1311'};
+  document.querySelectorAll('meta[name="theme-color"]').forEach(x=>{const mode=/dark/.test(x.getAttribute('media')||'')?'dark':'light';x.setAttribute('content',t==='auto'?HC[mode]:(HC[t]||HC[mode]));});
 }
 function saveSettings(){
   settings.apiKey=$('setApiKey').value.trim();
@@ -2392,7 +2393,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.16（2026-11-28 安裝圖示換 v5 光影署名版）';
+const APP_VERSION='14.17（2026-12-01 網址列色改成頁首色）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){
