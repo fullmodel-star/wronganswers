@@ -1398,6 +1398,17 @@ function fitSubject(s,topics){
   for(const t of topics){const c=kids.find(k=>curriculumLeaves(k).includes(t));if(c&&up(c))return up(c)}
   return SUBJECTS.includes('其他')?'其他':'';
 }
+/* AI 在 JSON 裡寫公式常少一個反斜線：\\sqrt 會讓整包讀不了；\\times、\\frac 更糟，不報錯但變成定位字元＋imes。先把公式指令的反斜線補成兩個再解析 */
+const TEX_CMD=new Set([...Object.keys(TEX_SYM),'frac','sqrt','text','mathrm','left','right','vec','hat','bar','overline','underline','operatorname','tan','tanh','triangle','tfrac','dfrac','binom','begin','end','bullet','big','Big','not','neg','nabla','rangle','langle','rfloor','rceil','boldsymbol','because','rightleftharpoons','uparrow','underbrace','textbf','quad','sin','cos','log','ln','lim']);
+function aiJSON(txt){
+  const a=txt.indexOf('{'), b=txt.lastIndexOf('}');
+  const s=(a>=0&&b>a?txt.slice(a,b+1):txt).replace(/\\\\|\\u[0-9a-fA-F]{4}|\\([A-Za-z]+)|\\([\s\S])/g,(m,w,c)=>{
+    if(w)return TEX_CMD.has(w)||!/^[bfnrt]/.test(w)?'\\'+m:m;
+    if(c)return /["\/]/.test(c)?m:'\\'+m;
+    return m;
+  });
+  try{return JSON.parse(s)}catch(e){throw new Error('AI 回傳的內容不完整，請再按一次辨識')}
+}
 async function recognize(){
   if(!pendingImg){toast('請先選擇照片');return}
   const seq=photoSeq, stale=()=>seq!==photoSeq||!$('addModal').classList.contains('on'); // 已換照片、換題或關掉表單：結果丟棄，不可填進別題
@@ -1448,7 +1459,7 @@ async function recognize(){
     const block=j.promptFeedback?.blockReason||j.candidates?.[0]?.finishReason;
     const txt=aiText(j);
     if(!txt){throw new Error(block&&block!=='STOP'?('照片被 Google 安全機制擋下（'+block+'），請換一張或改用手動輸入'):'AI 沒有回傳內容，請重試或改用手動輸入')}
-    let obj;try{obj=JSON.parse(txt)}catch(e){obj=JSON.parse(txt.slice(txt.indexOf('{'),txt.lastIndexOf('}')+1))}
+    const obj=aiJSON(txt);
     // 填入表單
     // 主題：合併 chapter 與 topics 成多標籤
     let aiTopics=[];if(obj.chapter)aiTopics.push(obj.chapter);if(Array.isArray(obj.topics))aiTopics=aiTopics.concat(obj.topics);else if(typeof obj.topics==='string')aiTopics=aiTopics.concat(obj.topics.split(/[,，、;；]/));
@@ -1920,7 +1931,7 @@ async function genVariation(id,harder){
     if(stale())return;
     const txt=aiText(j);
     if(!txt)throw new Error('沒有回傳內容，請重試');
-    let o;try{o=JSON.parse(txt)}catch(e){o=JSON.parse(txt.slice(txt.indexOf('{'),txt.lastIndexOf('}')+1))}
+    const o=aiJSON(txt);
     varData={q,o,srcId:id,revealed:false,myWrite:''};
     showVariation();
   }catch(err){
@@ -2461,7 +2472,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.24（2026-12-16 辨識科目與主題修正）';
+const APP_VERSION='14.25（2026-12-16 辨識公式修復）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){
