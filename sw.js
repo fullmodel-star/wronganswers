@@ -47,7 +47,7 @@
   });
 })();
 /* RL_FRESH_END */
-const CACHE='cuoti-v50'; // 2026-12-13：安裝圖示換新（署名放大、主圖大小統一）
+const CACHE='cuoti-v51'; // 2026-12-16：抓錯修正。上一版： 2026-12-13：安裝圖示換新（署名放大、主圖大小統一）
 const ASSETS=['./','./index.html','./manifest.webmanifest','./ridgeline-ui.css','./rl-mark-denali-navy.png','./rl-mark-denali-white.png','./favicon.svg','./icon.svg','./icon-180.png','./icon-192.png','./icon-512.png','./icon-maskable-512.png',
   // 2026-10-19 版面美化「修練手帳」：粉圓子集字型＋Fluent 3D 圖
   './vendor/round-ui/wb-round.woff2','./vendor/fluent-3d/book.png','./vendor/fluent-3d/pencil.png','./vendor/fluent-3d/fire.png','./vendor/fluent-3d/grad.png','./vendor/fluent-3d/chart.png','./vendor/fluent-3d/gear.png','./vendor/fluent-3d/stopwatch.png','./vendor/fluent-3d/camera.png','./vendor/fluent-3d/search.png'];
@@ -56,7 +56,7 @@ self.addEventListener('install',e=>{
   e.waitUntil(caches.open(CACHE).then(c=>c.addAll(ASSETS)));
 });
 self.addEventListener('activate',e=>{
-  e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
+  e.waitUntil(caches.keys().then(ks=>Promise.all(ks.filter(k=>k!==CACHE&&k.startsWith('cuoti-')).map(k=>caches.delete(k)))).then(()=>self.clients.claim()));
 });
 // App 按下「立即更新」時通知新版接管
 self.addEventListener('message',e=>{

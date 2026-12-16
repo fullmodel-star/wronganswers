@@ -388,6 +388,9 @@ try {
   const q1id = r1 && r1.id;
   const t0 = await today();
   const reviewOnce = async (answer, correct) => {
+    // 2026-12-16：單題範圍做完一輪會顯示「這個範圍完成」，不再自動無限重出；要再練須自己按
+    await c.until(`document.getElementById('reviewArea').textContent.includes('這個範圍完成')`, 3000);
+    await clickBtn('#reviewArea', '這個範圍再練一輪');
     await c.until(`[...document.querySelectorAll('#reviewArea button')].some(b=>b.textContent.includes('對答案'))`, 3000);
     await c.eval(`(()=>{const w=document.getElementById('reviewWrite'); if(w) w.value=${J(answer)}; return 1})()`);
     await clickBtn('#reviewArea', '對答案');
