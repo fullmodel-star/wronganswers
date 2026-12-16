@@ -2011,7 +2011,7 @@ function showReviewCard(){
       </div>
       ${q.explain?`<div class="hr"></div><b>💡 詳解</b><div style="margin-top:4px;line-height:1.7;white-space:pre-wrap">${mrc(q.explain)}</div><div class="muted" style="margin-top:8px;font-size:13px">⚠️ AI 解析僅供參考，請對照課本或問老師</div>`:''}
     </div>
-    <div class="notice" style="text-align:center;margin-bottom:10px">${matched===true?'看起來你答對了！':(matched===false?'和正解不同，是不會、還是筆誤？':'對照一下，你答對了嗎？')}${q.mastered?('（維持複習：再答對 '+(MAINT.length-(q.maint||0))+' 階就徹底畢業）'):('　連對 '+GRAD_STREAK+' 次就畢業 🎓')}</div>
+    <div class="notice" style="text-align:center;margin-bottom:10px">${matched===true?'看起來你答對了！':(matched===false?'和正解不同，是不會、還是筆誤？':'對照一下，你答對了嗎？')}${q.mastered?('（維持複習：再答對 '+(MAINT.length-(q.maint||0))+' 階就徹底畢業）'):('　連對 '+GRAD_STREAK+' 次就畢業 🎓（同一題一天算一次）')}</div>
     <div class="row">
       <button class="btn bad" onclick="grade(false)">😵 還不會</button>
       <button class="btn ok" onclick="grade(true)">😎 答對了</button>
@@ -2050,8 +2050,10 @@ async function grade(correct){
       }else{ // 忘了→打回未精熟重練
         lapse();Object.assign(p,{mastered:false,retired:false,maint:null,streak:0,nextReview:daysFromNow(INTERVALS[0])});msg='沒關係，這題重新排入複習';
       }
+    }else if(correct&&q.streakDay===today()){ // 連對一天只算一次：同一天重複答對是短期記憶，只當練習
+      msg='✓ 答對了！這題今天已算過一次連對，改天再答對才會累計';
     }else if(correct){
-      p.streak=(q.streak||0)+1;
+      p.streakDay=today();p.streak=(q.streak||0)+1;
       if(p.streak>=GRAD_STREAK){p.mastered=true;p.maint=0;p.nextReview=daysFromNow(MAINT[0]);msg='🎓 畢業！'+MAINT[0]+' 天後會回訪確認'}
       else p.nextReview=daysFromNow(INTERVALS[Math.min(p.streak,INTERVALS.length-1)]);
     }else{
@@ -2380,7 +2382,7 @@ function importData(file){
             groupId:typeof raw.groupId==='string'&&raw.groupId?raw.groupId:null,
             image:(safeImg(raw.image)?dataURLtoBlob(raw.image):(raw.image instanceof Blob?raw.image:null)),
             hasFigure:!!raw.hasFigure,star:!!raw.star,leech:!!raw.leech,
-            streak:Number(raw.streak)||0,lapses:Number(raw.lapses)||0,
+            streak:Number(raw.streak)||0,streakDay:Number(raw.streakDay)||0,lapses:Number(raw.lapses)||0,
             maint:(raw.maint==null?null:Number(raw.maint)),retired:!!raw.retired,
             reviewCount:Number(raw.reviewCount)||0,
             mastered:!!raw.mastered,
@@ -2428,7 +2430,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.20（2026-12-16 抓錯修正）';
+const APP_VERSION='14.21（2026-12-16 連對一天算一次）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){

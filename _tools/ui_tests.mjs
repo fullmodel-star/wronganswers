@@ -388,6 +388,7 @@ try {
   const q1id = r1 && r1.id;
   const t0 = await today();
   const reviewOnce = async (answer, correct) => {
+    await c.eval(`(()=>{DATA.find(x=>x.id===${J(q1id)}).streakDay=0; return 1})()`); // 模擬隔天：連對一天只算一次
     // 2026-12-16：單題範圍做完一輪會顯示「這個範圍完成」，不再自動無限重出；要再練須自己按
     await c.until(`document.getElementById('reviewArea').textContent.includes('這個範圍完成')`, 3000);
     await clickBtn('#reviewArea', '這個範圍再練一輪');
