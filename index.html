@@ -691,7 +691,7 @@ nav.tabs button.on .i{transform:translateY(-1px) scale(1.08)}
       <div class="gbody">
         <div class="gstep"><div class="gn">1</div><div class="gt">用瀏覽器打開 <code>aistudio.google.com/apikey</code>，以 <b>Google 帳號</b>登入（Gmail 就可以）。</div></div>
         <div class="gstep"><div class="gn">2</div><div class="gt">按藍色的 <b>Create API key</b>（中文：<b>建立 API 金鑰</b>）；若問專案，選推薦的或建新專案。</div></div>
-        <div class="gstep"><div class="gn">3</div><div class="gt">複製出現的金鑰，長這樣：<code>AIzaSyD…</code>（一長串英數字約 39 碼）。</div></div>
+        <div class="gstep"><div class="gn">3</div><div class="gt">複製出現的金鑰，是一長串英數字：新版開頭是 <code>AQ.</code>，舊版是 <code>AIza</code>。要整串複製，別漏掉中間的點。</div></div>
         <div class="gstep"><div class="gn">4</div><div class="gt">回到這頁，<b>長按貼上</b>到上方「API 金鑰」欄；模型維持預設 <code>gemini-3.8-flash</code>。</div></div>
         <div class="gstep"><div class="gn">5</div><div class="gt">按 <b>🔌 測試連線</b>，看到 <b style="color:var(--ok)">✅ 連線成功</b>就完成！之後按 ＋ 拍照就能自動辨識。</div></div>
         <div class="gtip">🔒 <b>安全</b>：金鑰等於你 Google 帳號的鑰匙，別貼到群組或公開網頁；萬一外流，回 AI Studio 刪掉重建一把即可。<br>❓ <b>沒金鑰也能用</b>：可純手動輸入題目，一樣能分類、搜尋、複習。</div>
@@ -2472,7 +2472,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.25（2026-12-16 辨識公式修復）';
+const APP_VERSION='14.26（2026-12-16 金鑰教學更新）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){
