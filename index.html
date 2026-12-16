@@ -1076,7 +1076,7 @@ function curriculumLeaves(s){const gs=curriculumFor(s);const out=[];gs.forEach(g
 // 給 AI 的精簡課綱單元提示（全科單元名）
 const UNIT_HINT=Object.entries(CURRICULUM).map(([s,gs])=>s+':'+gs.map(g=>g.u).join('、')).join('；');
 // 葉節點層級（餵給 AI，讓 chapter 對到課綱標準「知識點」而非只到單元）
-const LEAF_HINT=Object.entries(CURRICULUM).map(([s,gs])=>s+':'+gs.map(g=>g.t.join('/')).join('、')).join('；');
+const LEAF_HINT=Object.entries(CURRICULUM).map(([s,gs])=>s+'：'+gs.map(g=>g.t.map(t=>'「'+t+'」').join('')).join('')).join('；'); // 每個知識點各自加引號：用「/」連著寫時，AI 會把整個單元當成一個名稱抄回來
 const SETTINGS_KEY='cuoti_settings';
 let settings={apiKey:'',model:'gemini-3.8-flash',gsatDate:'',lite:false,subjects:null,dailyLimit:30,timer:false,theme:'auto'};
 
@@ -1389,6 +1389,15 @@ async function gemini(key,model,body,onStatus){
   }
   throw err;
 }
+/* AI 回的科目對到使用者的科目清單：物理→自然、歷史→社會；反過來（清單有物理、AI 回自然）就看主題屬於哪科。對不到放「其他」，不可默默留在上一題的科目 */
+function fitSubject(s,topics){
+  if(!s&&!topics.length)return '';
+  const up=x=>SUBJECTS.includes(x)?x:(Object.keys(SUBJ_MERGE).find(k=>SUBJ_MERGE[k].includes(x)&&SUBJECTS.includes(k))||'');
+  const hit=s?up(String(s).trim()):'';if(hit)return hit;
+  const kids=SUBJ_MERGE[s]||Object.keys(CURRICULUM);
+  for(const t of topics){const c=kids.find(k=>curriculumLeaves(k).includes(t));if(c&&up(c))return up(c)}
+  return SUBJECTS.includes('其他')?'其他':'';
+}
 async function recognize(){
   if(!pendingImg){toast('請先選擇照片');return}
   const seq=photoSeq, stale=()=>seq!==photoSeq||!$('addModal').classList.contains('on'); // 已換照片、換題或關掉表單：結果丟棄，不可填進別題
@@ -1422,7 +1431,7 @@ async function recognize(){
 {
  "subject": 科目，只能是「${SUBJECTS.join('/')}」其中之一,
  "chapter": 主題／知識點（主分類），**必須從下方該科課綱知識點清單挑最貼近的一個標準名稱**（除非完全沒有才自訂）,
- "topics": 陣列，這題涉及的所有課綱知識點標準名稱（跨章綜合題可多個；從下方清單挑，含 chapter 那個）,
+ "topics": 陣列，解這題真正用到的課綱知識點標準名稱，一個元素只放一個名稱（多數題只有 1 個，跨章綜合題才放 2～3 個；從下方清單的「」內挑，第一個放 chapter 那個）,
  "type": 題型（例：單選題、多選題、計算題、閱讀測驗、填充）,
  "diff": 難度「易/中/難」,
  "question": 完整題目文字（含選項）；數學/理化的數學式請用 LaTeX 並包在 $...$ 內（例：$x^2+\\frac{1}{2}$、$H_2O$、$\\sqrt{3}$、向量用 $\\vec{a}$）；若題目含圖形，請在文字中清楚描述圖形內容，讓沒看到圖也能理解,
@@ -1441,11 +1450,11 @@ async function recognize(){
     if(!txt){throw new Error(block&&block!=='STOP'?('照片被 Google 安全機制擋下（'+block+'），請換一張或改用手動輸入'):'AI 沒有回傳內容，請重試或改用手動輸入')}
     let obj;try{obj=JSON.parse(txt)}catch(e){obj=JSON.parse(txt.slice(txt.indexOf('{'),txt.lastIndexOf('}')+1))}
     // 填入表單
-    if(obj.subject&&SUBJECTS.includes(obj.subject)&&selectedChip($('fSubject'))===subjWas)buildChips($('fSubject'),SUBJECTS,obj.subject,refreshTopicList);
     // 主題：合併 chapter 與 topics 成多標籤
     let aiTopics=[];if(obj.chapter)aiTopics.push(obj.chapter);if(Array.isArray(obj.topics))aiTopics=aiTopics.concat(obj.topics);else if(typeof obj.topics==='string')aiTopics=aiTopics.concat(obj.topics.split(/[,，、;；]/));
     const leaf=new Set(Object.keys(CURRICULUM).flatMap(curriculumLeaves)); // AI 偶爾把幾個知識點用「/」黏成一個：每段都是課綱名稱才拆開
     aiTopics=[...new Set(aiTopics.map(t=>(''+t).trim()).flatMap(t=>{const a=t.split('/').map(x=>x.trim());return !leaf.has(t)&&a.length>1&&a.every(x=>leaf.has(x))?a:[t]}).filter(Boolean))];
+    const subj=fitSubject(obj.subject,aiTopics);if(subj&&selectedChip($('fSubject'))===subjWas)buildChips($('fSubject'),SUBJECTS,subj,refreshTopicList);
     if(aiTopics.length&&JSON.stringify(pendingTopics)===topicsWas){pendingTopics=aiTopics;renderTopicChips();refreshTopicList();}
     put('fType',obj.type);if(['易','中','難'].includes(obj.diff))put('fDiff',obj.diff);
     put('fQuestion',obj.question);put('fAns',obj.ans);put('fExplain',obj.explain);
@@ -2000,6 +2009,9 @@ function reviewHeader(){
   </div>`;
 }
 function ansMatch(a,b){const n=s=>normText(s).replace(/[\s$]+/g,'').replace(/(\d)([.:])(?=\d)/g,(m,d,c)=>d+(c==='.'?'\u0001':'\u0002')).replace(/[。，,.、;；:：]/g,'').replace(/\(([a-z])\)/g,'$1'); // 數字中間的小數點與比號要留著：1.5 不是 15
+  // 選擇題：一邊只寫代號、另一邊寫「(C) has lived」，比代號就好
+  const bare=s=>(/^\(?([a-e])\)?[.、]?$/.exec(normText(s).replace(/[\s$]+/g,''))||[])[1], lead=s=>bare(s)||(/^\s*(?:\(([a-e])\)|([a-e])[.、])/.exec(normText(s))||[]).slice(1).find(Boolean);
+  if(a&&b&&(bare(a)||bare(b))&&lead(a)&&lead(b))return lead(a)===lead(b);
   return !!a&&!!b&&n(a)===n(b)}
 function showReviewCard(){
   const area=$('reviewArea');stopTimer();
@@ -2449,7 +2461,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.23（2026-12-16 辨識忙線自動重試）';
+const APP_VERSION='14.24（2026-12-16 辨識科目與主題修正）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){
