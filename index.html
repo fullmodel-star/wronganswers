@@ -1358,6 +1358,28 @@ function clearPhoto(){photoSeq++;photoCompressing=null;resetRecog();pendingImg=n
 /* ============ Gemini 辨識 ============ */
 /* 新模型的回應可能分成多段、第一段是思考過程：只取正文並接起來 */
 function aiText(j){return (j.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought&&p.text).map(p=>p.text).join('')}
+/* 呼叫 Google：所選模型忙線、額度滿或太久沒回，就自動改用備援模型再試一次（2026-12-16 實測 3.8-flash 回 503 時 3.5-flash-lite 正常） */
+const FALLBACK_MODEL='gemini-3.5-flash-lite';
+async function gemini(key,model,body,onFallback){
+  const list=model===FALLBACK_MODEL?[model,'gemini-3.8-flash']:[model,FALLBACK_MODEL];let err;
+  for(let i=0;i<list.length;i++){
+    if(i&&onFallback)onFallback();
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),i?60000:40000);
+    try{
+      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${list[i]}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:ctrl.signal});
+      if(r.ok)return {j:await r.json(),used:list[i]};
+      const t=await r.text();
+      if(r.status===401||r.status===403||/API[_ ]key/i.test(t))throw Object.assign(new Error('金鑰無效或沒有權限，請到設定重新貼上'),{stop:true});
+      if(![404,429,500,502,503,504].includes(r.status))throw Object.assign(new Error('API '+r.status+' '+t.slice(0,120)),{stop:true});
+      err=new Error(r.status===429?'免費額度暫時用完，請過一會兒再試':'Google 目前忙線，請過幾分鐘再試');
+    }catch(e){
+      if(e.stop)throw e;
+      if(e.name!=='AbortError')throw new Error('網路連線失敗，請確認已連上網路');
+      err=new Error('等太久沒有回應，請檢查網路後重試');
+    }finally{clearTimeout(timer)}
+  }
+  throw err;
+}
 async function recognize(){
   if(!pendingImg){toast('請先選擇照片');return}
   const seq=photoSeq, stale=()=>seq!==photoSeq||!$('addModal').classList.contains('on'); // 已換照片、換題或關掉表單：結果丟棄，不可填進別題
@@ -1400,18 +1422,10 @@ async function recognize(){
  "explain": 詳細解析，說明正確答案的理由與觀念；數學式用 $...$；若有圖形，說明如何判讀該圖
 }
 【108課綱各科知識點清單（chapter/topics 請務必從對應科目挑用標準名稱）】${LEAF_HINT}${chapterHint}`;
-    const url=`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent`;
-    const body={
+    const {j}=await gemini(settings.apiKey,settings.model,{
       contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:base64}}]}],
       generationConfig:{temperature:0.2,responseMimeType:'application/json'}
-    };
-    const ctrl=new AbortController();
-    const timer=setTimeout(()=>ctrl.abort(),60000);
-    let r,j;
-    try{r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.apiKey},body:JSON.stringify(body),signal:ctrl.signal});if(r.ok)j=await r.json();}
-    catch(e){throw new Error(e.name==='AbortError'?'辨識逾時（60秒），請檢查網路後重試':'網路連線失敗，請確認已連上網路')}
-    finally{clearTimeout(timer)}
-    if(!r.ok){const t=await r.text();throw new Error('API '+r.status+' '+t.slice(0,120))}
+    },()=>{if(!stale())$('recogStatus').innerHTML='<span class="spinner"></span> Google 忙線，改用備援模型辨識中…'});
     if(stale())return;
     const block=j.promptFeedback?.blockReason||j.candidates?.[0]?.finishReason;
     const txt=aiText(j);
@@ -1883,11 +1897,7 @@ async function genVariation(id,harder){
       const du=(q.image instanceof Blob)?await blobToDataURL(q.image):q.image;
       if(du&&du.indexOf(',')>0)parts.push({inline_data:{mime_type:(du.slice(5,du.indexOf(';'))||'image/jpeg'),data:du.slice(du.indexOf(',')+1)}});
     }
-    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),60000);let r,j;
-    try{r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${settings.model}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':settings.apiKey},body:JSON.stringify({contents:[{parts}],generationConfig:{temperature:0.3,responseMimeType:'application/json'}}),signal:ctrl.signal});if(r.ok)j=await r.json();}
-    catch(e){throw new Error(e.name==='AbortError'?'出題逾時（60秒），請檢查網路後重試':'網路連線失敗，請確認已連上網路')}
-    finally{clearTimeout(timer)}
-    if(!r.ok){const t=await r.text();throw new Error('API '+r.status+' '+t.slice(0,100))}
+    const {j}=await gemini(settings.apiKey,settings.model,{contents:[{parts}],generationConfig:{temperature:0.3,responseMimeType:'application/json'}});
     if(stale())return;
     const txt=aiText(j);
     if(!txt)throw new Error('沒有回傳內容，請重試');
@@ -2282,10 +2292,9 @@ async function testKey(){
   const key=$('setApiKey').value.trim();if(!key){toast('請先填金鑰');return}
   toast('測試中…');
   try{
-    const url=`https://generativelanguage.googleapis.com/v1beta/models/${$('setModel').value}:generateContent`;
-    const r=await fetch(url,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify({contents:[{parts:[{text:'回覆OK兩字'}]}]})});
-    if(r.ok){toast('✅ 連線成功！金鑰可用');saveSettings()}
-    else{const t=await r.text();toast('❌ 失敗 '+r.status+'：'+t.slice(0,60))}
+    const {used}=await gemini(key,$('setModel').value,{contents:[{parts:[{text:'回覆OK兩字'}]}]});
+    saveSettings();
+    toast(used===$('setModel').value?'✅ 連線成功！金鑰可用，已儲存':'✅ 金鑰可用，已儲存。所選模型目前忙線，會自動改用備援模型');
   }catch(e){toast('❌ '+e.message)}
 }
 
@@ -2430,7 +2439,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.21（2026-12-16 連對一天算一次）';
+const APP_VERSION='14.22（2026-12-16 辨識忙線自動換備援）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){
