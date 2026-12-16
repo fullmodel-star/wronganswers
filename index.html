@@ -1360,23 +1360,32 @@ function clearPhoto(){photoSeq++;photoCompressing=null;resetRecog();pendingImg=n
 function aiText(j){return (j.candidates?.[0]?.content?.parts||[]).filter(p=>!p.thought&&p.text).map(p=>p.text).join('')}
 /* 呼叫 Google：所選模型忙線、額度滿或太久沒回，就自動改用備援模型再試一次（2026-12-16 實測 3.8-flash 回 503 時 3.5-flash-lite 正常） */
 const FALLBACK_MODEL='gemini-3.5-flash-lite';
-async function gemini(key,model,body,onFallback){
-  const list=model===FALLBACK_MODEL?[model,'gemini-3.8-flash']:[model,FALLBACK_MODEL];let err;
-  for(let i=0;i<list.length;i++){
-    if(i&&onFallback)onFallback();
-    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),i?60000:40000);
+const busyUntil={}; // 剛剛忙線的模型，10 分鐘內先用另一個
+const RETRY_WAIT=[0,0,4000,8000,12000]; // 兩個模型輪流試；都忙線就隔幾秒再來，全部加起來約兩分鐘內結束
+async function gemini(key,model,body,onStatus){
+  let list=model===FALLBACK_MODEL?[model,'gemini-3.8-flash']:[model,FALLBACK_MODEL];
+  if((busyUntil[list[0]]||0)>Date.now()&&!((busyUntil[list[1]]||0)>Date.now()))list.reverse();
+  const dead={}, end=Date.now()+110000;let err;
+  for(let i=0;i<RETRY_WAIT.length;i++){
+    const m=list[i%2];if(dead[m]){if(dead[list[(i+1)%2]])break;continue}
+    if(i&&Date.now()+RETRY_WAIT[i]>end-5000)break;
+    if(i&&onStatus)onStatus(i);
+    if(RETRY_WAIT[i])await new Promise(r=>setTimeout(r,RETRY_WAIT[i]));
+    const ctrl=new AbortController(), timer=setTimeout(()=>ctrl.abort(),Math.min(i?50000:30000,end-Date.now()));
     try{
-      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${list[i]}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:ctrl.signal});
-      if(r.ok)return {j:await r.json(),used:list[i]};
+      const r=await fetch(`https://generativelanguage.googleapis.com/v1beta/models/${m}:generateContent`,{method:'POST',headers:{'Content-Type':'application/json','x-goog-api-key':key},body:JSON.stringify(body),signal:ctrl.signal});
+      if(r.ok){const j=await r.json();delete busyUntil[m];return {j,used:m}}
       const t=await r.text();
       if(r.status===401||r.status===403||/API[_ ]key/i.test(t))throw Object.assign(new Error('金鑰無效或沒有權限，請到設定重新貼上'),{stop:true});
       if(![404,429,500,502,503,504].includes(r.status))throw Object.assign(new Error('API '+r.status+' '+t.slice(0,120)),{stop:true});
+      if(r.status===404||r.status===429)dead[m]=1; // 停用或額度滿：馬上重試也沒用
       err=new Error(r.status===429?'免費額度暫時用完，請過一會兒再試':'Google 目前忙線，請過幾分鐘再試');
     }catch(e){
       if(e.stop)throw e;
       if(e.name!=='AbortError')throw new Error('網路連線失敗，請確認已連上網路');
       err=new Error('等太久沒有回應，請檢查網路後重試');
     }finally{clearTimeout(timer)}
+    busyUntil[m]=Date.now()+600000;
   }
   throw err;
 }
@@ -1425,7 +1434,7 @@ async function recognize(){
     const {j}=await gemini(settings.apiKey,settings.model,{
       contents:[{parts:[{text:prompt},{inline_data:{mime_type:mime,data:base64}}]}],
       generationConfig:{temperature:0.2,responseMimeType:'application/json'}
-    },()=>{if(!stale())$('recogStatus').innerHTML='<span class="spinner"></span> Google 忙線，改用備援模型辨識中…'});
+    },n=>{if(!stale())$('recogStatus').innerHTML='<span class="spinner"></span> Google 忙線，自動重試中（第 '+n+' 次），可以先填其他欄位…'});
     if(stale())return;
     const block=j.promptFeedback?.blockReason||j.candidates?.[0]?.finishReason;
     const txt=aiText(j);
@@ -1435,7 +1444,8 @@ async function recognize(){
     if(obj.subject&&SUBJECTS.includes(obj.subject)&&selectedChip($('fSubject'))===subjWas)buildChips($('fSubject'),SUBJECTS,obj.subject,refreshTopicList);
     // 主題：合併 chapter 與 topics 成多標籤
     let aiTopics=[];if(obj.chapter)aiTopics.push(obj.chapter);if(Array.isArray(obj.topics))aiTopics=aiTopics.concat(obj.topics);else if(typeof obj.topics==='string')aiTopics=aiTopics.concat(obj.topics.split(/[,，、;；]/));
-    aiTopics=[...new Set(aiTopics.map(t=>(''+t).trim()).filter(Boolean))];
+    const leaf=new Set(Object.keys(CURRICULUM).flatMap(curriculumLeaves)); // AI 偶爾把幾個知識點用「/」黏成一個：每段都是課綱名稱才拆開
+    aiTopics=[...new Set(aiTopics.map(t=>(''+t).trim()).flatMap(t=>{const a=t.split('/').map(x=>x.trim());return !leaf.has(t)&&a.length>1&&a.every(x=>leaf.has(x))?a:[t]}).filter(Boolean))];
     if(aiTopics.length&&JSON.stringify(pendingTopics)===topicsWas){pendingTopics=aiTopics;renderTopicChips();refreshTopicList();}
     put('fType',obj.type);if(['易','中','難'].includes(obj.diff))put('fDiff',obj.diff);
     put('fQuestion',obj.question);put('fAns',obj.ans);put('fExplain',obj.explain);
@@ -2439,7 +2449,7 @@ async function init(){
 }
 
 /* ================= 版本更新機制 ================= */
-const APP_VERSION='14.22（2026-12-16 辨識忙線自動換備援）';
+const APP_VERSION='14.23（2026-12-16 辨識忙線自動重試）';
 let swReg=null, swRefreshing=false;
 function showUpdateBanner(){$('updateBanner').classList.add('show')}
 function registerSW(){

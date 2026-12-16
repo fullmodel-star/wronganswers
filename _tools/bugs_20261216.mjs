@@ -38,7 +38,10 @@ await T('備援模型', async () => { const mk = f => `window.__m=[];const of=wi
   const a = await run("m=>m==='gemini-3.8-flash'?503:200", rec); ok(a[0] === '備援題目' && a[1] === 'gemini-3.8-flash,gemini-3.5-flash-lite', '預設模型忙線，自動改用備援並填好題目', a);
   const k = await run("m=>m==='gemini-3.8-flash'?503:200", async () => { go('settings'); document.getElementById('setApiKey').value = 'new'; await testKey(); return [settings.apiKey, document.getElementById('toast').textContent]; }); ok(k[0] === 'new' && /金鑰可用/.test(k[1]), '模型忙線時，有效金鑰仍存得進去', k);
   const x = await run("m=>403", rec); ok(/金鑰無效/.test(x[2]) && x[1] === 'gemini-3.8-flash', '金鑰無效會直說，不白試備援', x);
-  const y = await run("m=>503", rec); ok(/目前忙線/.test(y[2]), '兩個模型都忙線時，用白話說明', y); });
+  const y = await run("m=>503", rec); ok(/目前忙線/.test(y[2]), '兩個模型都忙線時，用白話說明', y);
+  const z = await run("m=>window.__m.length<4?503:200", rec); ok(z[0] === '備援題目' && z[1].split(',').length === 4, '兩個都忙線會隔幾秒自動重試到成功', z);
+  const v = await run("m=>m==='gemini-3.8-flash'?503:200", async PIC => { openAdd(); pendingImg = PIC; await recognize(); window.__m = []; await recognize(); return window.__m.join(); }); ok(v === 'gemini-3.5-flash-lite', '剛忙線過的模型，下一題先跳過', v);
+  const h = await run("m=>200", async PIC => { const of = window.fetch; window.fetch = (u, o) => String(u).includes('generativelanguage') ? Promise.resolve(new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: JSON.stringify({ chapter: '對數', topics: ['指數函數/對數函數/指對數應用', '看圖/主題作文'] }) }] } }] }))) : of(u, o); openAdd(); pendingImg = PIC; await recognize(); return pendingTopics.join('|'); }); ok(h === '對數|指數函數|對數函數|指對數應用|看圖/主題作文', '黏在一起的主題會拆開，本來就有斜線的不動', h); });
 await T('匯入匯出', async () => { const p = await open(); await seed(p, [{ id: 'a', groupId: 'g1', question: 'A' }, { id: 'b', groupId: 'g1', question: 'B' }]);
   const r = await p.evaluate(async () => { let blob, name; const o = URL.createObjectURL; URL.createObjectURL = x => { blob = x; return o(x); }; HTMLAnchorElement.prototype.click = function () { name = this.download; }; await exportData(); const txt = await blob.text(); await dbClear(); DATA = []; renderList(); const f = new File([txt], 'x.json'); importData(f); await new Promise(r => setTimeout(r, 400)); return { g: DATA.map(q => q.groupId), name }; });
   ok(r.g.join() === 'g1,g1', '備份再匯入，題組關聯還在', r.g);
